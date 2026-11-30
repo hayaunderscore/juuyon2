@@ -7,12 +7,19 @@ uniform sampler2D atlas : filter_nearest, repeat_disable;
 uniform sampler2D note_data : filter_nearest, repeat_disable;
 uniform sampler2D branch_data : filter_nearest, repeat_disable;
 
+// t is the current beat in bmscroll, timing data is accounted for that ofc
 uniform float t;
-uniform float b;
 uniform float lane_width = 795;
 uniform bool bmscroll = false;
 
 varying flat vec4 rect;
+
+vec2 note_dist(vec4 timing_data) {
+	if (bmscroll) {
+		return timing_data.xy * (lane_width * 0.25);
+	}
+	return timing_data.xy * (lane_width * 0.25) * (timing_data.w / 60.0);
+}
 
 void vertex() {
 	ivec2 data_loc = ivec2((INSTANCE_ID % DATA_ROW) * DATA_PART, INSTANCE_ID / DATA_ROW);
@@ -27,19 +34,21 @@ void vertex() {
 	rect = texelFetch(note_data, data_loc + ivec2(1, 0), 0);
 	
 	// scroll * (lane_width / 4) * (bpm / 60)
-	vec2 vel = vec2(timing_data.x * (lane_width * 0.25) * (timing_data.w / 60.0), timing_data.y * (lane_width * 0.25) * (timing_data.w / 60.0));
+	vec2 vel = note_dist(timing_data);
 	float ms = timing_data.z;
 	int note_type = int(floor(misc_note_data.x));
 	int other_note_type = int(floor(misc_note_data.y));
 	
+	// Bye bye note
 	if (player_data.x == 1.0 || (misc_note_data.z > 0.0 && t >= misc_note_data.z && (note_type == 7 || other_note_type == 7))) {
 		VERTEX = vec2(1e9);
+	// Branch related things, do not show branch specific notes unless we're asked
 	} else if (note_branch_data.x > -1.0 && !(int(note_branch_data.x) == int(player_data.y) && int(note_branch_data.y) == int(player_data.z))) {
 		VERTEX = vec2(1e9);
 	} else {
 		// This is a roll body, handle things differently
 		if (note_type == 1003) {
-			vec2 tail_vel = roll_tail_timing_data.xy * (lane_width * 0.25) * (roll_tail_timing_data.w / 60.0);
+			vec2 tail_vel = note_dist(roll_tail_timing_data);
 			float tail_ms = roll_tail_timing_data.z;
 			
 			vec2 head = (vel * (ms - t));
@@ -56,9 +65,9 @@ void vertex() {
 				VERTEX = (head + tail) * 0.5 + u * (VERTEX.x * len) + p * (VERTEX.y * rect.w);
 			}
 		} else if (note_type == 8) { // Roll tails are adjusted
-			if (other_note_type == 7) { // Just move this to the note head
+			if (other_note_type == 7) { // Balloon tail, just move this to the note head
 				// roll_tail is actually roll_head here lmao
-				vel = roll_tail_timing_data.xy * (lane_width * 0.25) * (roll_tail_timing_data.w / 60.0);
+				vel = note_dist(roll_tail_timing_data);
 				ms = roll_tail_timing_data.z;
 				vec2 pos = (vel * (ms - (t >= ms ? min(t, ms) : t)));
 				VERTEX = VERTEX * rect.zw + pos;
@@ -69,6 +78,7 @@ void vertex() {
 			}
 		} else {
 			float th = t;
+			// Balloons stay in the judge line until its end or if its popped
 			if (note_type == 7) {
 				th = (t >= ms ? min(t, ms) : t);
 			}

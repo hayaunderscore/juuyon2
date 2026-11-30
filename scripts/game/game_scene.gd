@@ -51,7 +51,7 @@ func _process(delta: float) -> void:
 			_audio_started = true
 	
 	$Player.update_player(game_elapsed)
-	$Label.text = "%f" % [game_elapsed]
+	$Label.text = "%f\n%f" % [game_elapsed, $Player.current_beat]
 	$Label2.text = "%d FPS" % [Engine.get_frames_per_second()]
 
 func _physics_process(delta: float) -> void:

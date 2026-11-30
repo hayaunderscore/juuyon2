@@ -28,6 +28,7 @@ func parse_tja_metadata(path: String) -> Song:
 	
 	var chart_metadata: bool = false
 	var current_chart: Chart = Chart.new()
+	current_chart.song = song
 	while file.get_position() < file.get_length():
 		# Current line
 		var line: String = file.get_line().strip_edges()
@@ -43,6 +44,7 @@ func parse_tja_metadata(path: String) -> Song:
 				current_chart.raw_data += line + "\n"
 				song.charts.push_back(current_chart)
 				current_chart = Chart.new()
+				current_chart.song = song
 		
 		if line.begins_with("#BMSCROLL"):
 			current_chart.flags |= Chart.ChartFlags.BMSCROLL
@@ -223,6 +225,7 @@ func _parse_chart_data(song: Song, chart: Chart):
 		if branching:
 			current_barline_data.back().section_barline = true
 		barline_index += 1
+		# current_barline_data.back().set_beat_position(chart.bpm_segments)
 		return current_barline_data.back()
 	
 	var _push_event: Callable = func(type: Event.CommandType, value1: float = 0.0, value2: float = 0.0):
@@ -259,8 +262,9 @@ func _parse_chart_data(song: Song, chart: Chart):
 				var value: String = c[1]
 				match command:
 					"bpmchange":
-						bpm = float(value)
-						current_bpm_events.push_back(Event.new(Event.CommandType.BPMCHANGE, time, bpm))
+						bpm = value.to_float()
+						chart.push_bpm_event(time, bpm)
+						# current_bpm_events.push_back(Event.new(Event.CommandType.BPMCHANGE, time, bpm))
 					"scroll":
 						if value.contains("i"):
 							var complex: PackedFloat64Array = _parse_complex_number(value)
@@ -382,6 +386,7 @@ func _parse_chart_data(song: Song, chart: Chart):
 						current_note.section = branch_index - 1
 						current_note.branch = current_branch_path
 					current_note.bpm = bpm
+					# current_note.set_beat_position(chart.bpm_segments)
 					if Note.NOTE_ROLL_HEADS.has(current_note.type):
 						roll_head = current_note
 					if current_note.type == Note.NoteType.END_ROLL and roll_head != null:
@@ -409,6 +414,9 @@ func _parse_chart_data(song: Song, chart: Chart):
 		if note_count == 0:
 			time += (60 * meter / bpm) + delays
 		measure_buffer.clear()
+	
+	chart.push_bpm_event(time, bpm)
+	# current_bpm_events.push_back(Event.new(Event.CommandType.BPMCHANGE, time, bpm))
 		
 	for line in chart.raw_data.split("\n"):
 		if line.is_empty(): continue
@@ -435,6 +443,7 @@ func _parse_chart_data(song: Song, chart: Chart):
 					barlines = true
 				"end":
 					current_events = chart.events
+					chart.push_bpm_event(time, bpm)
 					_push_event.call(Event.CommandType.END)
 					_flush_measure.call()
 					break
@@ -449,6 +458,8 @@ func _parse_chart_data(song: Song, chart: Chart):
 	
 	chart.sort_everything()
 	chart.add_drawables()
+	chart.create_beat_segments()
+	chart.set_beat_positions()
 
 func parse_tja_note_data(song: Song, chart_index: int = -1):
 	if chart_index <= -1:

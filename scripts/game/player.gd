@@ -24,8 +24,6 @@ var _branch_tex: ImageTexture
 var _branch_img: Image
 var _branch_tex_bl: ImageTexture
 var _branch_img_bl: Image
-var _branch_dirty: bool = false
-var _branch_dirty_bl: bool = false
 
 const DATA_ROW: int = 256
 const DATA_PART: int = 4
@@ -57,6 +55,9 @@ const NOTE_ROLL_BODY_RECTS: Dictionary[Note.NoteType, Rect2] = {
 @onready var _mat: ShaderMaterial = note_renderer.material
 @onready var _mat_bl: ShaderMaterial = barline_renderer.material
 
+func is_chart_bmscroll() -> bool:
+	return (selected_chart.flags & Chart.ChartFlags.BMSCROLL) or (selected_chart.flags & Chart.ChartFlags.HBSCROLL)
+
 func build() -> void:
 	_build_note_data()
 	_build_barline_data()
@@ -87,6 +88,7 @@ func _build_note_data():
 	_data_tex = ImageTexture.create_from_image(_data_img)
 	_mat.set_shader_parameter("note_data", _data_tex)
 	_mat.set_shader_parameter("atlas", _note_atlas)
+	_mat.set_shader_parameter("bmscroll", is_chart_bmscroll())
 	_multimesh = mm
 	note_renderer.multimesh = mm
 
@@ -114,6 +116,7 @@ func _build_barline_data():
 	_data_tex_bl = ImageTexture.create_from_image(_data_img_bl)
 	_mat_bl.set_shader_parameter("note_data", _data_tex_bl)
 	_mat_bl.set_shader_parameter("atlas", _note_atlas)
+	_mat_bl.set_shader_parameter("bmscroll", is_chart_bmscroll())
 	barline_renderer.multimesh = mm
 
 func _build_branch_data_for_notes():
@@ -158,17 +161,17 @@ func _write_note_data(note: Note):
 		rect = NOTE_ROLL_BODY_RECTS[note.roll_head.type]
 	if note.type == Note.NoteType.END_ROLL and note.roll_head:
 		rect = NOTE_ROLL_END_RECTS[note.roll_head.type]
-	_data_img.set_pixel(x, y, Color(note.scroll.x, note.scroll.y, note.time, note.bpm))
+	_data_img.set_pixel(x, y, Color(note.scroll.x, note.scroll.y, note.beat if is_chart_bmscroll() else note.time, note.bpm))
 	_data_img.set_pixel(x + 1, y, Color(rect.position.x, rect.position.y, rect.size.x, rect.size.y))
-	_data_img.set_pixel(x + 2, y, Color(note.type, 0, note.end_time, 0))
+	_data_img.set_pixel(x + 2, y, Color(note.type, 0, note.end_beat if is_chart_bmscroll() else note.end_time, 0))
 	_data_img.set_pixel(x + 3, y, Color(0, 0, 0, 0))
 	if note.roll_tail:
-		_data_img.set_pixel(x + 3, y, Color(note.roll_tail.scroll.x, note.roll_tail.scroll.y, note.roll_tail.time, note.roll_tail.bpm))
+		_data_img.set_pixel(x + 3, y, Color(note.roll_tail.scroll.x, note.roll_tail.scroll.y, note.roll_tail.beat if is_chart_bmscroll() else note.roll_tail.time, note.roll_tail.bpm))
 	if note.roll_head and note.roll_head.type == Note.NoteType.BALLOON:
-		_data_img.set_pixel(x + 2, y, Color(note.type, note.roll_head.type, note.roll_head.end_time, 0))
-		_data_img.set_pixel(x + 3, y, Color(note.roll_head.scroll.x, note.roll_head.scroll.y, note.roll_head.time, note.roll_head.bpm))
+		_data_img.set_pixel(x + 2, y, Color(note.type, note.roll_head.type, note.roll_head.end_beat if is_chart_bmscroll() else note.roll_head.end_time, 0))
+		_data_img.set_pixel(x + 3, y, Color(note.roll_head.scroll.x, note.roll_head.scroll.y, note.roll_head.beat if is_chart_bmscroll() else note.roll_head.time, note.roll_head.bpm))
 	if note.type == Note.NoteType.BALLOON:
-		_data_img.set_pixel(x + 2, y, Color(note.type, 0, note.end_time, 0))
+		_data_img.set_pixel(x + 2, y, Color(note.type, 0, note.end_beat if is_chart_bmscroll() else note.end_time, 0))
 
 func _write_barline_data(note: Note):
 	var x: int = (note.draw_index % DATA_ROW) * DATA_PART
@@ -176,10 +179,21 @@ func _write_barline_data(note: Note):
 	var rect: Rect2 = NOTE_ATLAS_RECTS[Note.NoteType.BARLINE]
 	if note.section_barline:
 		rect.position.y += NOTE_SIZE.y
-	_data_img_bl.set_pixel(x, y, Color(note.scroll.x, note.scroll.y, note.time, note.bpm))
+	_data_img_bl.set_pixel(x, y, Color(note.scroll.x, note.scroll.y, note.beat if is_chart_bmscroll() else note.time, note.bpm))
 	_data_img_bl.set_pixel(x + 1, y, Color(rect.position.x, rect.position.y, rect.size.x, rect.size.y))
 	_data_img_bl.set_pixel(x + 2, y, Color(0, 0, 0, 0))
 	_data_img_bl.set_pixel(x + 3, y, Color(0, 0, 0, 0))
+
+var _current_segment: Chart.BeatSegment
+var current_beat: float = 0
+
+func _get_current_beat(t: float):
+	while selected_chart.bpm_segments.size() > 0 \
+		and selected_chart.bpm_segments.back() \
+		and selected_chart.bpm_segments.back().time <= t:
+		_current_segment = selected_chart.bpm_segments.pop_back()
+	if _current_segment == null: _current_segment = selected_chart.bpm_segments.back()
+	return _current_segment.beat + (t - _current_segment.time) * _current_segment.bpm / 60.0
 
 func update_player(t: float) -> void:
 	if _dirty:
@@ -188,9 +202,13 @@ func update_player(t: float) -> void:
 	if _dirty_bl:
 		_data_tex_bl.update(_data_img_bl)
 		_dirty_bl = false
+	
+	current_beat = _get_current_beat(t)
+	
+	var time: float = current_beat if is_chart_bmscroll() else t
 
-	_mat.set_shader_parameter("t", t)
-	_mat_bl.set_shader_parameter("t", t)
+	_mat.set_shader_parameter("t", time)
+	_mat_bl.set_shader_parameter("t", time)
 
 func update_player_physics(t: float) -> void:
 	update_notes(t)
@@ -213,7 +231,7 @@ func update_notes(t: float):
 		_branch_drumroll_count += 1
 	
 	# Very much WIP LMAO
-	while selected_chart.notes.back() and selected_chart.notes.back().time <= t:
+	while selected_chart.notes.size() > 0 and selected_chart.notes.back() and selected_chart.notes.back().time <= t:
 		var note: Note = selected_chart.notes.pop_back()
 		match note.type:
 			Note.NoteType.DON, Note.NoteType.BIG_DON:

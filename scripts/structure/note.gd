@@ -70,6 +70,8 @@ const NOTE_CHAR_TO_TYPE: Dictionary[String, NoteType] = {
 var hit: bool = false
 var section: int = -1
 var branch: Branch.BranchPath
+var beat: float = 0
+var end_beat: float = 0
 
 func _init(_type: NoteType, _time: float, _scroll: Vector2, _idx: int, _hidden: bool = false):
 	type = _type
@@ -80,3 +82,24 @@ func _init(_type: NoteType, _time: float, _scroll: Vector2, _idx: int, _hidden: 
 
 func _to_string() -> String:
 	return "TYPE: %s ; TIME: %f ; SCROLL: (%f, %f)" % [NoteType.find_key(type), time, scroll.x, scroll.y]
+
+static func _search_beat(segments: Array[Chart.BeatSegment], _time: float):
+	if segments.size() <= 1: return segments[0]
+	var low: int = 0
+	var high: int = segments.size() - 1
+	while low < high:
+		var mid: int = (low + high + 1) / 2
+		if segments[mid].time <= _time:
+			low = mid
+		else:
+			high = mid - 1
+	return segments[low]
+	
+func set_beat_position(segments: Array[Chart.BeatSegment]):
+	var seg: Chart.BeatSegment = _search_beat(segments, time)
+	if seg:
+		beat = seg.beat + (time - seg.time) * seg.bpm / 60.0
+	if end_time > 0:
+		seg = _search_beat(segments, end_time)
+		if seg:
+			end_beat = seg.beat + (time - seg.time) * seg.bpm / 60.0

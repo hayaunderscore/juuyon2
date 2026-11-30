@@ -49,3 +49,17 @@ func sort_everything():
 	expert_events.sort_custom(Chart.sort_event_func)
 	master_notes.sort_custom(Chart.sort_note_func)
 	master_events.sort_custom(Chart.sort_event_func)
+
+func set_beat_positions(bpm_segments: Array[Chart.BeatSegment]):
+	for note in normal_notes:
+		note.set_beat_position(bpm_segments)
+	for barline in normal_barlines:
+		barline.set_beat_position(bpm_segments)
+	for note in expert_notes:
+		note.set_beat_position(bpm_segments)
+	for barline in expert_barlines:
+		barline.set_beat_position(bpm_segments)
+	for note in master_notes:
+		note.set_beat_position(bpm_segments)
+	for barline in master_barlines:
+		barline.set_beat_position(bpm_segments)
