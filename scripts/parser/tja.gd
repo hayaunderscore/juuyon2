@@ -219,8 +219,13 @@ func _parse_chart_data(song: Song, chart: Chart):
 	current_bpm_events = chart.bpm_events
 	current_delays = chart.delays
 	
+	var _time: Callable = func(t: float):
+		if song.compatibility_mode == Song.ChartCompatibility.JIRO1 or song.compatibility_mode == Song.ChartCompatibility.JIRO2:
+			return floorf(t * 1000.0) / 1000.0
+		return t
+	
 	var _push_barline: Callable = func(branching: bool = false):
-		current_barline_data.push_back(Note.new(Note.NoteType.BARLINE, time, scroll, barline_index, not barlines))
+		current_barline_data.push_back(Note.new(Note.NoteType.BARLINE, _time.call(time), scroll, barline_index, not barlines))
 		current_barline_data.back().bpm = bpm
 		if branching:
 			current_barline_data.back().section_barline = true
@@ -229,7 +234,7 @@ func _parse_chart_data(song: Song, chart: Chart):
 		return current_barline_data.back()
 	
 	var _push_event: Callable = func(type: Event.CommandType, value1: float = 0.0, value2: float = 0.0):
-		var ev: Event = Event.new(type, time, value1, value2)
+		var ev: Event = Event.new(type, _time.call(time), value1, value2)
 		ev.index = event_index
 		event_index += 1
 		current_events.push_back(ev)
@@ -263,7 +268,7 @@ func _parse_chart_data(song: Song, chart: Chart):
 				match command:
 					"bpmchange":
 						bpm = value.to_float()
-						chart.push_bpm_event(time, bpm)
+						chart.push_bpm_event(_time.call(time), bpm)
 						# current_bpm_events.push_back(Event.new(Event.CommandType.BPMCHANGE, time, bpm))
 					"scroll":
 						if value.contains("i"):
@@ -283,13 +288,13 @@ func _parse_chart_data(song: Song, chart: Chart):
 						# TODO, this is probably not accurate- needs testing
 						if song.compatibility_mode == Song.ChartCompatibility.JIRO1 or \
 							song.compatibility_mode == Song.ChartCompatibility.JIRO2:
-							current_bpm_events.push_back(Event.new(Event.CommandType.BPMCHANGE, last_measure_time, 0))
-							current_delays.push_back(Event.new(Event.CommandType.DELAY, last_measure_time, value.to_float()))
-							current_bpm_events.push_back(Event.new(Event.CommandType.BPMCHANGE, last_measure_time, bpm))
+							current_bpm_events.push_back(Event.new(Event.CommandType.BPMCHANGE, _time.call(last_measure_time), 0))
+							current_delays.push_back(Event.new(Event.CommandType.DELAY,_time.call(last_measure_time), value.to_float()))
+							current_bpm_events.push_back(Event.new(Event.CommandType.BPMCHANGE, _time.call(last_measure_time + value.to_float()), bpm))
 						else:
-							current_bpm_events.push_back(Event.new(Event.CommandType.BPMCHANGE, time, 0))
-							current_delays.push_back(Event.new(Event.CommandType.DELAY, time, value.to_float()))
-							current_bpm_events.push_back(Event.new(Event.CommandType.BPMCHANGE, time, bpm))
+							current_bpm_events.push_back(Event.new(Event.CommandType.BPMCHANGE, _time.call(time), 0))
+							current_delays.push_back(Event.new(Event.CommandType.DELAY, _time.call(time), value.to_float()))
+							current_bpm_events.push_back(Event.new(Event.CommandType.BPMCHANGE, _time.call(time + value.to_float()), bpm))
 					"section":
 						currently_sectioning = true
 						section_bar = _push_barline.call(true)
@@ -318,9 +323,9 @@ func _parse_chart_data(song: Song, chart: Chart):
 						branch.expert_requirement = args[1].to_int()
 						branch.master_requirement = args[2].to_int()
 						var offset: float = (120.0 / bpm) * 2.0
-						var start_time: float = time - offset
+						var start_time: float = _time.call(time - offset)
 						if section_bar:
-							start_time = section_bar.time - offset
+							start_time = _time.call(section_bar.time - offset)
 							section_bar.section_barline = true
 							section_bar = null
 						branch.time = start_time
@@ -381,7 +386,7 @@ func _parse_chart_data(song: Song, chart: Chart):
 					_push_barline_for_measure.call()
 					note_started = true
 				if _valid_note(buf) > Note.NoteType.NONE:
-					current_note = Note.new(_valid_note(buf), time, scroll, note_index)
+					current_note = Note.new(_valid_note(buf), _time.call(time), scroll, note_index)
 					if currently_branching:
 						current_note.section = branch_index - 1
 						current_note.branch = current_branch_path
@@ -392,7 +397,7 @@ func _parse_chart_data(song: Song, chart: Chart):
 					if current_note.type == Note.NoteType.END_ROLL and roll_head != null:
 						current_note.roll_head = roll_head
 						if roll_head.type == Note.NoteType.BALLOON:
-							roll_head.end_time = time
+							roll_head.end_time = _time.call(time)
 						if roll_body:
 							roll_body.roll_tail = current_note
 							roll_body = null
@@ -400,7 +405,7 @@ func _parse_chart_data(song: Song, chart: Chart):
 					current_note_data.push_back(current_note)
 					note_index += 1
 					if Note.NOTE_ROLL_HEADS.has(current_note.type) and current_note.type != Note.NoteType.BALLOON:
-						roll_body = Note.new(Note.NoteType.ROLL_BODY, time, scroll, note_index)
+						roll_body = Note.new(Note.NoteType.ROLL_BODY, _time.call(time), scroll, note_index)
 						roll_body.bpm = bpm
 						roll_body.roll_head = current_note
 						if currently_branching:

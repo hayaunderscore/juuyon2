@@ -148,9 +148,7 @@ static func _search_beat(segments: Array[Chart.BeatSegment], _time: float):
 	return segments[low]
 
 static func _find_bpm_event(event: Event, expected: float) -> bool:
-	var rounded_time: float = floorf(event.time * 1000) / 1000
-	var rounded_expected: float = floorf(expected * 1000) / 1000
-	return is_equal_approx(rounded_time, rounded_expected)
+	return is_equal_approx(event.time, expected)
 
 func push_bpm_event(time: float, bpm: float):
 	# In Jiro, when two BPMCHANGEs are defined at the same millisecond, only the last BPMCHANGE has an effect, even if its at a different beat position.
